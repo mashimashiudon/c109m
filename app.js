@@ -19,7 +19,8 @@
     db: null,
     open() { if (this.db) return Promise.resolve(this.db); return new Promise((res, rej) => { const r = indexedDB.open('c109hub-mobile', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => { this.db = r.result; res(this.db); }; r.onerror = () => rej(r.error); }); },
     async get(k) { const db = await this.open(); return new Promise((res, rej) => { const r = db.transaction('kv').objectStore('kv').get(k); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); },
-    async set(k, v) { const db = await this.open(); return new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); }); },
+    async set(k, v) { const db = await this.open(); return new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = () => res(); t.onerror = t.onabort = () => rej(t.error); }); },
+    async del(ks) { const db = await this.open(); return new Promise((res) => { const t = db.transaction('kv', 'readwrite'), s = t.objectStore('kv'); for (const k of ks) s.delete(k); t.oncomplete = t.onerror = t.onabort = () => res(); }); },
   };
   const PREF = { shop: '', img: true, src: 'master', miss: true };
   try { Object.assign(PREF, JSON.parse(localStorage.getItem('c109m-pref') || '{}')); } catch (e) { /* */ }
@@ -44,21 +45,38 @@
   /* ---------- xlsx を開く ---------- */
   $('startOpen').onclick = $('openBtn').onclick = () => $('bookIn').click();
   $('bookIn').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f, f.name, true); };
-  async function openFile(blob, name, remember, sheetName) {
-    busy(true, 'エクセルを読み込んでいます…');
+  /* 速く開くためのしくみ（2026-12-15）
+     ・選んだファイルは、はじめに1回で全部受け取る（Google ドライブなどのファイルは、少しずつ何度も読むととても遅いことがある）
+     ・読み取った結果を携帯に覚えておき（'parsed'）、次からはエクセルを読み直さない。アプリを開いたら、前回の続きを自動で出す */
+  const PARSED = 2, sec = (ms) => (ms / 1000).toFixed(1) + '秒', MB = (n) => (n / 1048576).toFixed(1);
+  async function receive(f) {
+    if (f.size > 250 * 1048576 || !f.stream) return f;
+    const rd = f.stream().getReader(), part = []; let n = 0, at = 0;
+    for (;;) { const { done, value } = await rd.read(); if (done) break; part.push(value); n += value.length; if (performance.now() - at > 150) { at = performance.now(); busy(true, `ファイルを受け取っています… ${MB(n)} / ${MB(f.size)}MB`); } }
+    return new Blob(part);
+  }
+  let PAR = null, parT = 0; // いま開いているブックの、読み取った結果
+  const saveParsed = () => { clearTimeout(parT); const p = PAR; parT = setTimeout(() => { DB.set('parsed', p).catch(() => {}); }, 800); };
+  async function openFile(blob, name, remember, sheetName, par) {
+    busy(true, 'エクセルを読み込んでいます…'); const t0 = performance.now(); let t1 = t0;
     try {
-      const book = await Book.openBook(blob);
+      if (remember) { blob = await receive(blob); t1 = performance.now(); busy(true, 'エクセルを読み込んでいます…'); }
+      let book; if (par) { book = { zip: new Book.Zip(blob), sheets: par.sheets }; book.zip.map = par.map; } else book = await Book.openBook(blob);
       if (!book.sheets.length) throw new Error('シートがありません');
-      freePool(); clearItems();
-      Object.assign(S, { book, name, size: blob.size });
+      await flushWork(); freePool(); clearItems();
+      Object.assign(S, { book, name, size: blob.size }); PAR = par || { v: PARSED, id: `${name}|${blob.size}|${Date.now()}`, sheets: book.sheets, map: book.zip.map, M: {} };
       const vis = book.sheets.map((s, i) => [s, i]).filter(([s]) => s.state === 'visible');
       const pick = (vis.find(([s]) => s.name === sheetName) || vis.find(([s]) => /マスター/.test(s.name)) || vis[0] || [null, 0])[1];
       $('sheetSel').innerHTML = book.sheets.map((s, i) => (s.state === 'visible' ? `<option value="${i}">${esc(s.name)}</option>` : '')).join('');
       $('sheetSel').style.display = vis.length > 1 ? '' : 'none'; $('openBtn').style.display = ''; $('nav').style.display = '';
       $('bkName').textContent = name;
-      await loadSheet(pick);
-      if (remember) { try { await DB.set('book', { name, blob, sheet: book.sheets[pick].name }); } catch (err) { toast('携帯の空きが足りず、エクセルを覚えておけませんでした（次も選び直してください）'); } }
-      show('vMaster');
+      await loadSheet(pick); show('vMaster');
+      const t2 = performance.now(); S.took = { receive: t1 - t0, read: t2 - t1 };
+      toast(`${S.M.dataRows.length.toLocaleString()}件を開きました（${remember ? `受け取り ${sec(t1 - t0)}・読み取り ${sec(t2 - t1)}` : sec(t2 - t0)}）`);
+      if (remember) { // 覚えるのは、画面を出したあとで
+        const id = PAR.id; if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+        DB.set('book', { name, blob, id, sheet: book.sheets[pick].name }).catch(() => toast('携帯の空きが足りず、エクセルを覚えておけませんでした（次も選び直してください）'));
+      }
     } catch (err) {
       busy(false);
       const xl = /\.(xlsx|xlsm)$/i.test(name || '');
@@ -68,17 +86,27 @@
     }
     busy(false);
   }
-  $('sheetSel').onchange = async (e) => { busy(true, 'シートを読み込んでいます…'); try { freePool(); clearItems(); await loadSheet(+e.target.value); DB.get('book').then((b) => { if (b && b.name === S.name) { b.sheet = S.book.sheets[S.sheet].name; DB.set('book', b); } }).catch(() => {}); } catch (err) { alert('読み込めませんでした:\n' + (err.message || err)); } busy(false); show('vMaster'); };
+  $('sheetSel').onchange = async (e) => { busy(true, 'シートを読み込んでいます…'); try { await flushWork(); freePool(); clearItems(); await loadSheet(+e.target.value); } catch (err) { alert('読み込めませんでした:\n' + (err.message || err)); } busy(false); show('vMaster'); };
   async function loadSheet(i) {
     S.sheet = i; $('sheetSel').value = String(i);
-    S.M = await Book.readSheet(S.book, S.book.sheets[i]);
-    S.F = fields(S.M); dropBlank(S.M, S.F); S.text = null; S.q = []; $('q').value = ''; S.manual = [];
+    const sh = S.book.sheets[i]; let M = PAR.M[i];
+    if (!M) { if (!S.book.sst) { const b = await Book.openBook(S.book.zip.blob); S.book.sst = b.sst; S.book.dates = b.dates; } M = await Book.readSheet(S.book, sh); }
+    S.M = M; S.F = fields(M); dropBlank(M, S.F);
+    if (!PAR.M[i]) { const keep = new Set(M.dataRows); for (const rn of [...M.rows.keys()]) if (rn > M.headerRow && !keep.has(rn)) M.rows.delete(rn); PAR.M[i] = M; saveParsed(); }
+    DB.set('sheet', sh.name).catch(() => {});
+    S.text = null; S.q = []; $('q').value = ''; S.manual = [];
     THUMB.clear();
     shopOptions(); runSearch();
     await restoreWork();
+    setTimeout(() => { if (S.M === M) warm(M); }, 400); // 写真検索の準備は、画面を出したあとに裏で
   }
   (async () => { // 前回のエクセル
-    try { const b = await DB.get('book'); if (b && b.blob) { const n = $('startLast'); n.style.display = ''; n.textContent = `📄 前回のエクセルを開く：${b.name}`; n.onclick = () => openFile(b.blob, b.name, false, b.sheet); } } catch (e) { /* */ }
+    try {
+      const b = await DB.get('book'); if (!b || !b.blob) return; let sh = b.sheet; if (!b.id) { b.id = `${b.name}|${b.blob.size}`; DB.set('book', b).catch(() => {}); } /* 前の版で覚えたもの */ try { sh = await DB.get('sheet') || sh; } catch (e) { /* */ }
+      const n = $('startLast'); n.style.display = ''; n.textContent = `📄 前回のエクセルを開く：${b.name}`;
+      const open = async () => { let p = null; try { p = await DB.get('parsed'); } catch (e) { /* */ } await openFile(b.blob, b.name, false, sh, p && p.v === PARSED && b.id && p.id === b.id ? p : null); if (PAR && b.id) PAR.id = b.id; };
+      n.onclick = open; if (!S.book) await open();
+    } catch (e) { /* */ }
   })();
 
   /* ---------- 列の見分け（パソコン版の lib/kaitori.js と同じ見出し） ---------- */
@@ -154,11 +182,11 @@
     let set = THUMB.wait.get(p); if (!set) { set = new Set(); THUMB.wait.set(p, set); } set.add(img); THUMB.stack.push(p); pump();
   }
   function pump() {
-    while (THUMB.active < 3 && THUMB.stack.length) {
+    while (THUMB.active < 6 && THUMB.stack.length) {
       const p = THUMB.stack.pop(), set = THUMB.wait.get(p); if (THUMB.url.has(p)) continue;
       if (!set || ![...set].some((i) => i.isConnected)) { THUMB.wait.delete(p); continue; }
       THUMB.active++; THUMB.wait.delete(p); const book = S.book;
-      blobOf(p).then((b) => shrink(b, 360).catch(() => b)).then((b) => { if (S.book !== book) return; const u = URL.createObjectURL(b); THUMB.url.set(p, u); for (const i of set) if (i.isConnected && i.dataset.p === p) i.src = u; })
+      candBlob(p).then((b) => (b.size < 300000 ? b : shrink(b, 360).catch(() => b))).then((b) => { if (S.book !== book) return; const u = URL.createObjectURL(b); THUMB.url.set(p, u); for (const i of set) if (i.isConnected && i.dataset.p === p) i.src = u; })
         .catch(() => {}).finally(() => { THUMB.active--; pump(); });
     }
   }
@@ -252,39 +280,63 @@
   zEl.addEventListener('wheel', (e) => { e.preventDefault(); zAt(Z.sc * (e.deltaY < 0 ? 1.18 : 1 / 1.18), e.clientX, e.clientY); }, { passive: false });
   window.addEventListener('resize', () => { if (zEl.classList.contains('on') && Z.w) zFit(); });
 
-  /* ---------- 写真で探す（パソコン版 lib/imgbatch.js の探し方と同じ） ---------- */
+  /* ---------- 写真で探す（探し方はパソコン版 lib/imgbatch.js と同じ考え方。計算は、携帯でも速いように lib/find-worker.js で） ---------- */
   const OK = 0.78, NEAR = 0.55, TIE = 0.03; // 点数は輪郭の一致。同じ商品 0.88〜0.99、別の商品 0.66 以下
   function makePool() {
     const n = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1)), ws = Array.from({ length: n }, () => {
-      const w = new Worker('lib/imgbatch-worker.js'), wait = new Map(); let no = 0;
+      const w = new Worker('lib/find-worker.js'), wait = new Map(); let no = 0;
       w.onmessage = (e) => { const p = wait.get(e.data.id); wait.delete(e.data.id); if (p) e.data.error ? p[1](new Error(e.data.error)) : p[0](e.data); };
       w.onerror = (e) => { for (const p of wait.values()) p[1](new Error(e.message || '比べる係を動かせませんでした')); wait.clear(); };
       return { ask: (m) => new Promise((res, rej) => { const id = ++no, tm = setTimeout(() => { if (wait.delete(id)) rej(Object.assign(new Error('比べる係から返事がありません'), { stuck: true })); }, 90000), ok = (f) => (v) => { clearTimeout(tm); f(v); }; wait.set(id, [ok(res), ok(rej)]); w.postMessage({ ...m, id }); }), end: () => { w.terminate(); for (const p of wait.values()) p[1](new Error('中止')); wait.clear(); } };
     });
-    return { ws, M: null, by: null, all: (m) => Promise.all(ws.map((w) => w.ask(m))), end: () => ws.forEach((w) => w.end()) };
+    return { ws, M: null, by: null, feat: new Map(), ph: null, all: (m) => Promise.all(ws.map((w) => w.ask(m))), end: () => ws.forEach((w) => w.end()) };
   }
   function freePool() { if (IB.pool) IB.pool.end(); IB.pool = null; IB.stop = true; }
   function cands(M) { const by = new Map(); for (const rn of M.dataRows) for (const im of M.images.get(rn) || []) { let e = by.get(im.path); if (!e) { e = { path: im.path, uses: [] }; by.set(im.path, e); } if (!e.uses.some((u) => u.rn === rn)) e.uses.push({ rn, c: im.c }); } return [...by.values()]; }
-  async function ready(M) {
-    if (IB.pool && IB.pool.M === M) return IB.pool;
-    if (IB.pool) IB.pool.end(); const P = IB.pool = makePool(), cs = cands(M), K = 4; P.by = new Map(cs.map((c) => [c.path, c])); let i = 0, done = 0;
-    await Promise.all(P.ws.map(async (w) => {
-      while (i < cs.length && !IB.stop && IB.pool === P) {
-        const part = cs.slice(i, i += K), list = [];
-        for (const c of part) try { list.push({ key: c.path, blob: await blobOf(c.path) }); } catch (e) { /* 読めない画像は飛ばす */ }
-        await w.ask({ t: 'prep', list }); done += part.length; status(`マスターの画像を準備しています… ${done} / ${cs.length}（はじめの1回だけ）`, done / cs.length);
+  /* マスターの画像の「比べる形」（1枚 約27KB）は、画像の中身ごとに携帯へ覚えておく（'feat'）。マスターを新しくしても、増えた画像の分だけ作ればよい */
+  let FEAT = null;
+  const imgKey = (p) => { const z = S.book.zip.map.get(p); return z ? `${z.crc}-${z.usize}` : ''; };
+  const candBlob = (p) => { const f = IB.pool && IB.pool.feat.get(p); return f && f.small ? Promise.resolve(f.small) : blobOf(p); };
+  function ready(M) {
+    if (IB.pool && IB.pool.M === M) return IB.pool.rdy;
+    if (IB.pool) IB.pool.end(); const P = IB.pool = makePool(), cs = cands(M), live = () => IB.pool === P; P.M = M; P.by = new Map(cs.map((c) => [c.path, c]));
+    P.rdy = (async () => {
+      const t0 = performance.now(); if (!FEAT) { let v = null; try { v = await DB.get('feat'); } catch (e) { /* */ } FEAT = v && v.v === 1 ? v.m : new Map(); }
+      const todo = [], have = P.ws.map(() => []); let k = 0;
+      for (const c of cs) { const f = FEAT.get(imgKey(c.path)); if (f) { P.feat.set(c.path, f); have[k++ % have.length].push({ key: c.path, f: { ...f, small: null } }); } else todo.push(c); }
+      await Promise.all(P.ws.map((w, i) => w.ask({ t: 'have', list: have[i] })));
+      let i = 0, done = 0; const K = 3;
+      await Promise.all(P.ws.map(async (w) => {
+        while (i < todo.length && live()) {
+          const part = todo.slice(i, i += K), list = [];
+          for (const c of part) try { list.push({ key: c.path, blob: await blobOf(c.path) }); } catch (e) { /* 読めない画像は飛ばす */ }
+          const r = await w.ask({ t: 'prep', list }); done += part.length; if (!live()) return;
+          for (const { key, f } of r.out) if (f) { P.feat.set(key, f); FEAT.set(imgKey(key), f); }
+          status(`写真検索の準備をしています… ${done} / ${todo.length}（新しい画像の分だけ）`, done / todo.length);
+        }
+      }));
+      if (!live()) throw new Error('中止');
+      if (todo.length) { // 使わなくなった分は、多すぎるときだけ捨てる
+        if (FEAT.size > 4000) { const now = new Set(cs.map((c) => imgKey(c.path))); for (const q of [...FEAT.keys()]) if (!now.has(q)) FEAT.delete(q); }
+        DB.set('feat', { v: 1, m: FEAT }).catch(() => {});
       }
-    }));
-    if (IB.pool === P && !IB.stop) P.M = M; else if (IB.pool === P) { P.end(); IB.pool = null; }
-    return P;
+      P.took = performance.now() - t0; if (!IB.run) status(IB.items.length ? '' : '準備ができました。写真を撮るか選んでください');
+      return P;
+    })();
+    P.rdy.catch(() => { if (IB.pool === P) { P.end(); IB.pool = null; } });
+    return P.rdy;
   }
+  function warm(M) { if (cands(M).length) ready(M).catch(() => {}); }
   const over = (a, b) => { const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y); return w > 0 && h > 0 ? w * h / Math.min(a.w * a.h, b.w * b.h) : 0; };
   const fair = (r) => r.score - 0.25 * (1 - Math.max(r.box.w, r.box.h));
-  async function lookUp(P, t, blob) { // 粗く → 上位16だけ細かく → その上位10を、輪郭まで確かめる
-    const a = await P.all({ t, blob }), top = a.flatMap((x, w) => x.top.map((y) => ({ ...y, w }))).sort((x, y) => y.v - x.v).slice(0, 16);
+  async function pxOf(src) { const b = await createImageBitmap(src), k = Math.min(1, 640 / Math.max(b.width, b.height)), cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(b.width * k)); cv.height = Math.max(1, Math.round(b.height * k)); const g = cv.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(b, 0, 0, cv.width, cv.height); b.close(); return g.getImageData(0, 0, cv.width, cv.height); }
+  async function lookUp(P, t, it) { // 粗く → 上位16だけ細かく → その上位を、輪郭まで確かめる
+    if (P.ph !== it) { const data = it.px || await pxOf(it.blob); it.px = null; await P.all({ t: 'photo', data }); P.ph = it; }
+    const a = await P.all({ t }), top = a.flatMap((x, w) => x.top.map((y) => ({ ...y, w }))).sort((x, y) => y.v - x.v).slice(0, 16);
     const l = (await Promise.all(P.ws.map((w, i) => w.ask({ t: 'fine', keys: top.filter((x) => x.w === i).map((x) => x.key) })))).flatMap((x) => x.res).sort((x, y) => fair(y) - fair(x)).slice(0, 10);
-    await Promise.all(l.map(async (r, i) => { r.shape = (await P.ws[i % P.ws.length].ask({ t: 'check', blob, cand: await blobOf(r.key), box: r.box, rev: t === 'rev' })).shape; }));
-    for (const r of l) r.score = r.shape; return l.filter((r) => P.by.get(r.key)).sort((x, y) => y.score - x.score);
+    const check = (part) => Promise.all(part.map(async (r, i) => { r.shape = (await P.ws[i % P.ws.length].ask({ t: 'check', cand: await candBlob(r.key), box: r.box, rev: t === 'rev' })).shape; }));
+    const n = t === 'rev' ? 10 : 6; await check(l.slice(0, n)); if (!l.some((r) => r.shape >= OK)) await check(l.slice(n)); // はっきり見つかれば、残りは確かめない
+    const k = l.filter((r) => r.shape != null && P.by.get(r.key)); for (const r of k) r.score = r.shape; return k.sort((x, y) => y.score - x.score);
   }
   function accept(P, it, list, rev) {
     const cs = [], seen = new Set(), mk = (u, r, main) => ({ rn: u.rn, path: r.key, score: r.score, main, on: false });
@@ -301,34 +353,37 @@
   function status(t, p) { $('fSt').textContent = t; $('fProg').style.visibility = p == null ? 'hidden' : 'visible'; $('fProg').firstChild.style.width = Math.round((p || 0) * 100) + '%'; }
   async function addPhotos(files) {
     const im = [...files].filter((f) => /^image\//.test(f.type) || /\.(jpe?g|png|heic|webp)$/i.test(f.name)); if (!im.length) return;
-    show('vFind'); status('写真を読み込んでいます…');
-    for (const f of im) {
-      let b = f; try { b = await shrink(f, 1600); } catch (e) { /* 縮められない画像は、そのまま */ }
-      IB.items.unshift({ no: ++IB.no, name: f.name || '写真', blob: b, url: URL.createObjectURL(b), state: 'wait', cands: [], open: false });
+    show('vFind'); if (!IB.run) status('写真を読み込んでいます…'); const add = [];
+    for (const f of im) { // 1枚読めたら、残りを待たずに探し始める
+      const it = { no: ++IB.no, name: f.name || '写真', blob: f, url: '', state: 'wait', cands: [], open: false };
+      try { const b = await createImageBitmap(f), draw = (src, W, H, max) => { const k = Math.min(1, max / Math.max(W, H)), cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(W * k)); cv.height = Math.max(1, Math.round(H * k)); const g = cv.getContext('2d', max < 1000 ? { willReadFrequently: true } : undefined); g.imageSmoothingQuality = 'high'; g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(src, 0, 0, cv.width, cv.height); return cv; };
+        const big = draw(b, b.width, b.height, 1600), sm = draw(big, big.width, big.height, 640); b.close(); it.px = sm.getContext('2d').getImageData(0, 0, sm.width, sm.height); it.blob = await new Promise((r) => big.toBlob(r, 'image/jpeg', 0.85)) || f; } catch (e) { /* 縮められない画像は、そのまま */ }
+      it.url = URL.createObjectURL(it.blob); IB.items.unshift(it); add.push(it); renderItems(); if (!IB.run) go();
     }
-    renderItems(); saveWork(); if (!IB.run) go();
+    saveWork();
   }
   $('camIn').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; addPhotos(f); };
   $('picIn').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; addPhotos(f); };
   async function go() {
-    const M = S.M; if (!M) return; IB.run = true; IB.stop = false; renderSum();
+    const M = S.M; if (!M) return; IB.run = true; IB.stop = false; renderSum(); let cnt = 0, sum = 0; const halt = new Promise((_, j) => { IB.halt = () => j(new Error('中止しました')); }); halt.catch(() => {});
     try {
       if (!cands(M).length) throw new Error('このシートには画像がありません。下の「文字で探す」で選んでください');
-      let P, again = 0; const start = async () => { try { P = await ready(M); } catch (e) { if (!e.stuck || again++ > 2) throw e; freePool(); IB.stop = false; P = await ready(M); } };
+      let P, again = 0; const start = async () => { try { P = await Promise.race([ready(M), halt]); } catch (e) { if (!e.stuck || again++ > 2) throw e; freePool(); IB.stop = false; P = await ready(M); } };
       await start();
       for (let it; !IB.stop && IB.pool === P && (it = [...IB.items].reverse().find((x) => x.state === 'wait'));) { // 撮った順に
         const left = IB.items.filter((x) => x.state === 'wait').length;
-        status(`写真を探しています…（あと ${left}枚）`, 1 - left / IB.items.length); it.state = 'run'; itemRow(it);
+        status(`写真を探しています…（あと ${left}枚）`, 1 - left / IB.items.length); it.state = 'run'; itemRow(it); const t0 = performance.now();
         try {
-          const a = await lookUp(P, 'fwd', it.blob); accept(P, it, a, false);
-          if (it.state === 'none') { const b = await lookUp(P, 'rev', it.blob); if (b.length && (b[0].score >= OK || !a.length || b[0].score > a[0].score)) accept(P, it, b, true); } // 背景が広い写真・何点も写った写真
+          const a = await lookUp(P, 'fwd', it); accept(P, it, a, false);
+          if (it.state === 'none') { const b = await lookUp(P, 'rev', it); if (b.length && (b[0].score >= OK || !a.length || b[0].score > a[0].score)) accept(P, it, b, true); } // 背景が広い写真・何点も写った写真
         } catch (e) { if (IB.stop || IB.pool !== P) { it.state = 'wait'; break; } if (e.stuck && again++ < 3) { it.state = 'wait'; freePool(); IB.stop = false; await start(); continue; } it.state = 'bad'; console.warn(e); }
+        cnt++; sum += performance.now() - t0;
         if (it.state === 'none' && !it.mt) it.mt = { q: '' };
         itemRow(it); renderSum(); badge(); saveWork(); await tick();
       }
     } catch (e) { IB.run = false; status(e.message || String(e)); renderSum(); return; }
     IB.run = false; const w = IB.items.filter((x) => x.state === 'wait').length;
-    status(w ? `中止しました（まだ探していない写真 ${w}枚）` : IB.items.length ? '探し終わりました。違う商品は ✓ を外してください' : ''); renderSum();
+    status(w ? `中止しました（まだ探していない写真 ${w}枚）` : IB.items.length ? `探し終わりました（1枚 ${sec(cnt ? sum / cnt : 0)}）。違う商品は ✓ を外してください` : ''); renderSum();
   }
   const ST = { wait: 'まだ探していません', run: '探しています…', none: '見つかりませんでした', bad: 'この写真は読めませんでした', ok: '' };
   function candHtml(c) {
@@ -350,7 +405,7 @@
   function itemRow(it) { const n = document.querySelector(`.item[data-no="${it.no}"]`); if (!n) return; n.innerHTML = itemInner(it); lazy(n); }
   function renderSum() {
     const n = (s) => IB.items.filter((x) => x.state === s).length, w = n('wait');
-    $('fSum').innerHTML = IB.items.length ? `写真 ${IB.items.length}枚：見つかった <b>${n('ok')}枚</b>・見つからない ${n('none') + n('bad')}枚${w && !IB.run ? `　<button data-a="go" style="padding:5px 10px;font-size:12px">続きを探す（${w}枚）</button>` : ''}${IB.run ? '　<button data-a="stop" style="padding:5px 10px;font-size:12px">中止</button>' : ''}${!IB.run ? '　<button data-a="clear" style="padding:5px 10px;font-size:12px">写真を全部外す</button>' : ''}` : '<div class="empty" style="padding:24px 10px">写真を撮るか選ぶと、写っている商品をマスターの画像から探します。<br>お品書きの一部分に写っていても見つかります。<br>はじめの1回は、マスターの画像の準備に少し時間がかかります。</div>';
+    $('fSum').innerHTML = IB.items.length ? `写真 ${IB.items.length}枚：見つかった <b>${n('ok')}枚</b>・見つからない ${n('none') + n('bad')}枚${w && !IB.run ? `　<button data-a="go" style="padding:5px 10px;font-size:12px">続きを探す（${w}枚）</button>` : ''}${IB.run ? '　<button data-a="stop" style="padding:5px 10px;font-size:12px">中止</button>' : ''}${!IB.run ? '　<button data-a="clear" style="padding:5px 10px;font-size:12px">写真を全部外す</button>' : ''}` : '<div class="empty" style="padding:24px 10px">写真を撮るか選ぶと、写っている商品をマスターの画像から探します。<br>お品書きの一部分に写っていても見つかります。</div>';
   }
   function renderItems() {
     if (!S.M) return; renderSum();
@@ -358,7 +413,7 @@
   }
   $('vFind').addEventListener('click', (e) => {
     const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, box = b.closest('.item'), it = box && IB.items.find((x) => x.no === +box.dataset.no), cn = b.closest('.cand'), rn = cn ? +cn.dataset.rn : 0;
-    if (a === 'go') { if (!IB.run) go(); return; } if (a === 'stop') { IB.stop = true; status('中止しています…'); return; }
+    if (a === 'go') { if (!IB.run) go(); return; } if (a === 'stop') { IB.stop = true; status('中止しています…'); if (IB.halt) IB.halt(); return; }
     if (a === 'clear') { if (confirm('撮った写真と、見つけた商品を全部外しますか？（手で一覧に入れた商品は残ります）')) { clearItems(); renderItems(); badge(); saveWork(); status(''); } return; }
     if (!it) return;
     if (a === 'zoom') { zoomOpen([() => Promise.resolve(it.blob)], 0); return; }
@@ -446,15 +501,26 @@
 
   /* ---------- 続きを覚えておく（携帯がページを閉じても、写真と一覧が残る） ---------- */
   const workKey = () => `work:${S.name}|${S.size}|${S.book.sheets[S.sheet].name}`;
-  let wT = 0;
+  let wT = 0, wF = null, SAVED = new Set();
+  const flushWork = async () => { if (wF) await wF(); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flushWork(); });
+  // SAVED: 携帯に覚えた写真の番号
   function saveWork() {
-    if (!S.M) return; clearTimeout(wT); const key = workKey();
-    wT = setTimeout(() => { DB.set(key, { manual: S.manual, no: IB.no, items: IB.items.map((it) => ({ no: it.no, name: it.name, blob: it.blob, state: it.state === 'run' ? 'wait' : it.state, multi: it.multi, open: it.open, cands: it.cands.map(({ rn, path, score, main, on, tie, dup, hand }) => ({ rn, path, score, main, on, tie, dup, hand })) })) }).catch(() => {}); }, 500);
+    if (!S.M) return; clearTimeout(wT); const key = workKey(), items = [...IB.items], manual = [...S.manual], no = IB.no; // いまの中身を控える（書く前にシートやファイルを替えても、消えないように）
+    wF = async () => {
+      wF = null; clearTimeout(wT);
+      try {
+        for (const it of items) if (it.saved !== key) { await DB.set(`photo:${key}:${it.no}`, it.blob); it.saved = key; }
+        await DB.set(key, { manual, no, items: items.map((it) => ({ no: it.no, name: it.name, state: it.state === 'run' ? 'wait' : it.state, multi: it.multi, open: it.open, cands: it.cands.map(({ rn, path, score, main, on, tie, dup, hand }) => ({ rn, path, score, main, on, tie, dup, hand })) })) });
+        const now = new Set(items.map((it) => it.no)), old = [...SAVED].filter((n) => !now.has(n)); if (SAVED.key === key) { if (old.length) await DB.del(old.map((n) => `photo:${key}:${n}`)); SAVED = Object.assign(now, { key }); }
+      } catch (e) { /* 空きが無いときは、覚えない */ }
+    }; wT = setTimeout(wF, 500);
   }
   async function restoreWork() {
     let w = null; try { w = await DB.get(workKey()); } catch (e) { /* */ }
     clearItems(); IB.stop = false;
-    if (w) { S.manual = w.manual || []; IB.no = w.no || 0; IB.items = (w.items || []).map((x) => ({ ...x, url: URL.createObjectURL(x.blob) })); }
+    if (w) { S.manual = w.manual || []; IB.no = w.no || 0; const key = workKey(); IB.items = []; for (const x of w.items || []) { let b = x.blob; const saved = b ? '' : key; if (!b) try { b = await DB.get(`photo:${key}:${x.no}`); } catch (e) { /* */ } if (b) IB.items.push({ ...x, blob: b, saved, url: URL.createObjectURL(b) }); } }
+    SAVED = Object.assign(new Set(IB.items.map((x) => x.no)), { key: workKey() });
     badge(); renderGrid();
     const wait = IB.items.filter((x) => x.state === 'wait').length;
     status(IB.items.length ? `前回の続きです（写真 ${IB.items.length}枚${wait ? `。まだ探していない写真 ${wait}枚` : ''}）` : '');
