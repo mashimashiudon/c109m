@@ -120,6 +120,27 @@ dl.fields dd{margin:0;word-break:break-word;white-space:pre-wrap}
 .mt{padding:8px 10px;border-top:1px solid var(--ln);background:var(--bg)}
 .mt input{width:100%;font-size:16px}
 .mt .hint{font-size:12px;color:var(--ink2);margin:6px 2px}
+/* アプリの中のカメラ */
+#cam{position:fixed;inset:0;z-index:45;background:#000;display:none;flex-direction:column}
+#cam.on{display:flex}
+#cam .cv{flex:1;min-height:0;position:relative;overflow:hidden}
+#cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#cam .fr{position:absolute;inset:7%;border:2px solid #fff8;border-radius:14px;pointer-events:none}
+#cam .ct{position:absolute;left:0;right:0;top:calc(var(--safe-t) + 14px);text-align:center;color:#fff;font-size:13px;pointer-events:none;padding:0 64px}
+#cam .ct span{background:#000a;border-radius:999px;padding:5px 12px;display:inline-block}
+#cam .cx{position:absolute;top:calc(var(--safe-t) + 10px);right:12px;z-index:2;background:rgba(40,40,40,.8);border:0;color:#fff;width:44px;height:44px;border-radius:999px;font-size:20px;padding:0}
+#cam .fl{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+#cam .fl.on{animation:fl .25s}
+@keyframes fl{from{opacity:.8}to{opacity:0}}
+#cam .er{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;color:#fff;padding:24px;text-align:center;line-height:1.7}
+#cam .er label{background:var(--ac);color:#0B1F1C;font-weight:700;border-radius:12px;padding:14px 22px}
+#camRes{flex:none;height:190px;overflow-y:auto;background:var(--bg2);color:var(--ink)}
+#camRes .w{padding:30px 14px;text-align:center;color:var(--ink2);font-size:13px}
+#camRes .ng{padding:20px 14px;text-align:center;color:var(--bad);font-weight:700;font-size:14px}
+#cam .cb{flex:none;display:flex;align-items:center;justify-content:space-between;padding:10px 20px calc(var(--safe-b) + 12px);background:#000}
+#cam .cb>*{width:88px}
+#camShot{height:70px;width:70px!important;border-radius:999px;background:#fff;border:5px solid #8a8a8a;padding:0}
+#camShot:active{background:var(--ac)}
 /* 一覧 */
 .opts{padding:10px 14px;display:flex;flex-direction:column;gap:9px;font-size:14px;border-bottom:1px solid var(--ln)}
 .opts label{display:flex;align-items:center;gap:8px}
@@ -171,7 +192,7 @@ dl.fields dd{margin:0;word-break:break-word;white-space:pre-wrap}
   </section>
   <section class="view" id="vFind">
     <div class="shoot">
-      <label class="pri"><b>📷</b>撮って探す<input type="file" id="camIn" accept="image/*" capture="environment"></label>
+      <label class="pri" id="camOpen" role="button"><b>📷</b>撮って探す</label>
       <label><b>🖼</b>写真を選ぶ<br><small style="font-weight:400">何枚でも</small><input type="file" id="picIn" accept="image/*" multiple></label>
     </div>
     <div class="st" id="fSt"></div>
@@ -189,6 +210,12 @@ dl.fields dd{margin:0;word-break:break-word;white-space:pre-wrap}
   <button data-v="vFind"><b>📷</b>写真で探す</button>
   <button data-v="vList"><b>📄</b>一覧<span class="badge" id="lBadge"></span></button>
 </nav>
+<input type="file" id="camIn" accept="image/*" capture="environment" hidden>
+<div id="cam">
+  <div class="cv"><video id="camV" playsinline muted autoplay></video><div class="fr"></div><div class="ct"><span>商品を枠いっぱいに入れて撮る</span></div><div class="fl" id="camFl"></div><div class="er" id="camEr"><span id="camErT"></span><label for="camIn">携帯のカメラアプリで撮る</label></div><button class="cx" id="camX">✕</button></div>
+  <div id="camRes"></div>
+  <div class="cb"><span id="camN" style="color:#ccc;font-size:12px"></span><button id="camShot" aria-label="撮る"></button><button id="camDone" style="font-size:13px;padding:10px 0">終わる</button></div>
+</div>
 <div id="zoom"><button class="zx" id="zX">✕</button><button class="zn zp" id="zP">◀</button><button class="zn zq" id="zN">▶</button><img id="zImg" alt=""><div class="zt">2本指で拡大・ドラッグで移動・2回タップで 全体⇔拡大</div></div>
 <div id="toast"></div>
 <div id="busy"><i></i><span id="busyT"></span></div>
