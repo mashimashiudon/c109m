@@ -72,7 +72,7 @@
   async function loadSheet(i) {
     S.sheet = i; $('sheetSel').value = String(i);
     S.M = await Book.readSheet(S.book, S.book.sheets[i]);
-    S.F = fields(S.M); S.text = null; S.q = []; $('q').value = ''; S.manual = [];
+    S.F = fields(S.M); dropBlank(S.M, S.F); S.text = null; S.q = []; $('q').value = ''; S.manual = [];
     THUMB.clear();
     shopOptions(); runSearch();
     await restoreWork();
@@ -97,9 +97,17 @@
     if (!F.title && !F.kind && !F.circle) { // 見出しが分からない表: 文字がいちばん長い列を名前に
       let best = 0, bl = 0; const rows = M.dataRows.slice(0, 40);
       for (let c = 1; c <= M.maxCol; c++) { if (!M.headers[c]) continue; let t = 0; for (const rn of rows) t += txt(rn, c, M).length; if (t > bl) { bl = t; best = c; } }
-      F.title = best;
+      F.title = best; F.guess = true;
     }
     return F;
+  }
+  /* 商品の中身が無い行は出さない（パソコン版の rowHasCardData と同じ考え方）。数式のエラー（#NAME? など）や更新日だけの行が、下まで続いているマスターがあるため */
+  const ERRV = /^#(NAME\?|N\/A|REF!|VALUE!|DIV\/0!|NUM!|NULL!|SPILL!|CALC!)$/;
+  function dropBlank(M, F) {
+    const cols = [F.circle, F.pair, F.author, ...F.author2, F.kind, F.title, F.chara, F.work, F.venue, ...F.memo, ...[...F.shops.values()].flatMap((o) => [o.sell, o.buy])].filter(Boolean);
+    const ok = (v) => { if (v == null) return false; const s = String(v).trim(); return s !== '' && !ERRV.test(s); };
+    // 見出しが分からない表は、どの列でも何か入っていれば出す
+    M.dataRows = M.dataRows.filter((rn) => { if (M.images.has(rn)) return true; const r = M.rows.get(rn) || []; return F.guess ? r.some(ok) : cols.some((c) => ok(r[c])); });
   }
   function raw(rn, c, M) { const r = c && (M || S.M).rows.get(rn); return r && r[c] != null ? r[c] : ''; }
   function txt(rn, c, M) { return String(raw(rn, c, M)).replace(/\s*\r?\n\s*/g, ' ').trim(); }
@@ -160,7 +168,7 @@
   /* ---------- マスター ---------- */
   function rowText() {
     if (S.text) return S.text; const M = S.M, a = new Map();
-    for (const rn of M.dataRows) { const p = []; const r = M.rows.get(rn) || []; for (let c = 1; c <= M.maxCol; c++) if (r[c] != null && r[c] !== '') p.push(String(r[c])); const s = norm(p.join(' ')); a.set(rn, s + '\n' + s.replace(/\s/g, '')); }
+    for (const rn of M.dataRows) { const p = []; const r = M.rows.get(rn) || []; for (let c = 1; c <= M.maxCol; c++) if (r[c] != null && r[c] !== '' && !ERRV.test(r[c])) p.push(String(r[c])); const s = norm(p.join(' ')); a.set(rn, s + '\n' + s.replace(/\s/g, '')); }
     return (S.text = a);
   }
   function find(q) { const w = norm(q).split(/\s+/).filter(Boolean); if (!w.length) return S.M.dataRows.slice(); const r = []; for (const [rn, s] of rowText()) if (w.every((x) => s.includes(x))) r.push(rn); return r; }
