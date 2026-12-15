@@ -192,7 +192,7 @@ dl.fields dd{margin:0;word-break:break-word;white-space:pre-wrap}
 <div id="zoom"><button class="zx" id="zX">✕</button><button class="zn zp" id="zP">◀</button><button class="zn zq" id="zN">▶</button><img id="zImg" alt=""><div class="zt">2本指で拡大・ドラッグで移動・2回タップで 全体⇔拡大</div></div>
 <div id="toast"></div>
 <div id="busy"><i></i><span id="busyT"></span></div>
-<input type="file" id="bookIn" accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+<input type="file" id="bookIn" hidden><!-- 種類で絞らない（Google ドライブ・Android のファイル選びで、エクセルが出てこないことがあるため。選んだあとで中身を確かめる） -->
 <script src="lib/imgmatch.js"></script>
 <script src="lib/book.js"></script>
 <script src="lib/export.js"></script>

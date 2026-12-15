@@ -59,7 +59,13 @@
       await loadSheet(pick);
       if (remember) { try { await DB.set('book', { name, blob, sheet: book.sheets[pick].name }); } catch (err) { toast('携帯の空きが足りず、エクセルを覚えておけませんでした（次も選び直してください）'); } }
       show('vMaster');
-    } catch (err) { busy(false); alert('エクセルを開けませんでした:\n' + (err.message || err)); return; }
+    } catch (err) {
+      busy(false);
+      const xl = /\.(xlsx|xlsm)$/i.test(name || '');
+      alert(xl ? 'エクセルを開けませんでした:\n' + (err.message || err)
+        : `「${name || '選んだファイル'}」はエクセル（.xlsx）ではないようです。\n\nGoogle スプレッドシートになっているときは、パソコンか Google スプレッドシートのアプリで「ファイル」→「ダウンロード」→「Microsoft Excel（.xlsx）」で保存し直してから選んでください。`);
+      return;
+    }
     busy(false);
   }
   $('sheetSel').onchange = async (e) => { busy(true, 'シートを読み込んでいます…'); try { freePool(); clearItems(); await loadSheet(+e.target.value); DB.get('book').then((b) => { if (b && b.name === S.name) { b.sheet = S.book.sheets[S.sheet].name; DB.set('book', b); } }).catch(() => {}); } catch (err) { alert('読み込めませんでした:\n' + (err.message || err)); } busy(false); show('vMaster'); };
