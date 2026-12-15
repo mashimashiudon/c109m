@@ -1,0 +1,16 @@
+{
+  "name": "C109HUB モバイル",
+  "short_name": "C109HUB",
+  "description": "マスターを見る・写真で商品を探す・一覧をエクセルに出す",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#171B21",
+  "theme_color": "#171B21",
+  "lang": "ja",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

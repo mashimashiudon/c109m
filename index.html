@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#171B21">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="C109HUB">
+<title>C109HUB モバイル</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#171B21;--bg2:#1F252D;--bg3:#29313B;--ln:#353F4B;--ink:#E8EDF2;--ink2:#9AA6B2;--ac:#3CC8B4;--ac2:#1F7A6E;--sell:#F2A65A;--buy:#6FB4FF;--bad:#FF7B72;--ok:#56D364;
+  --safe-b:env(safe-area-inset-bottom,0px);--safe-t:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic UI","Noto Sans JP",sans-serif;font-size:15px}
+body{display:flex;flex-direction:column;overscroll-behavior:none}
+button{font:inherit;color:inherit;background:var(--bg3);border:1px solid var(--ln);border-radius:10px;padding:9px 14px;cursor:pointer}
+button.pri{background:var(--ac);border-color:var(--ac);color:#0B1F1C;font-weight:700}
+button:disabled{opacity:.45}
+input,select{font:inherit;color:var(--ink);background:var(--bg2);border:1px solid var(--ln);border-radius:10px;padding:9px 12px}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--ac);vertical-align:middle}
+header{padding:calc(var(--safe-t) + 8px) 12px 8px;background:var(--bg2);border-bottom:1px solid var(--ln);display:flex;align-items:center;gap:8px;flex:none}
+header .ttl{font-weight:800;font-size:16px;white-space:nowrap}
+header .bk{flex:1;min-width:0;font-size:12px;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header select{max-width:38vw;padding:6px 8px;font-size:13px}
+header button{padding:6px 10px;font-size:13px}
+main{flex:1;min-height:0;position:relative}
+.view{position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;display:none;padding-bottom:20px}
+.view.on{display:block}
+nav{flex:none;display:flex;background:var(--bg2);border-top:1px solid var(--ln);padding-bottom:var(--safe-b)}
+nav button{flex:1;border:0;border-radius:0;background:none;padding:8px 0 7px;font-size:11px;color:var(--ink2);display:flex;flex-direction:column;align-items:center;gap:2px;position:relative}
+nav button b{font-size:21px;line-height:1}
+nav button.on{color:var(--ac)}
+nav .badge{position:absolute;top:3px;left:calc(50% + 8px);background:var(--bad);color:#fff;font-size:10px;font-weight:700;border-radius:999px;padding:1px 6px;display:none}
+/* 最初の画面 */
+#start{padding:28px 20px;text-align:center;line-height:1.8}
+#start h1{font-size:22px;margin:10px 0 4px}
+#start p{color:var(--ink2);font-size:13px;margin:4px 0 22px}
+#start .big{display:block;width:100%;max-width:420px;margin:12px auto;padding:16px;font-size:17px}
+#start small{display:block;color:var(--ink2);font-size:12px;margin-top:18px;line-height:1.7}
+/* マスター */
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);padding:10px 12px 8px;border-bottom:1px solid var(--ln)}
+.bar input[type=search]{width:100%;font-size:16px}
+.bar .meta{display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:12px;color:var(--ink2);gap:8px}
+.bar .meta select{font-size:12px;padding:4px 6px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;padding:10px 12px}
+.card{background:var(--bg2);border:1px solid var(--ln);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;position:relative}
+.card.inlist{border-color:var(--ac)}
+.card .ph{aspect-ratio:3/4;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.card .ph img{width:100%;height:100%;object-fit:contain}
+.card .ph .no{color:#8893a0;font-size:12px}
+.card .bd{padding:7px 9px 9px;font-size:12.5px;line-height:1.45}
+.card .tt{font-weight:700;font-size:13.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card .sb{color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tag{display:inline-block;background:var(--bg3);border-radius:6px;padding:1px 7px;font-size:11px;margin:3px 0 1px}
+.pr{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.chip{font-size:12px;font-weight:700;border-radius:6px;padding:1px 6px;background:rgba(242,166,90,.15);color:var(--sell)}
+.chip.buy{background:rgba(111,180,255,.15);color:var(--buy)}
+.card .mk{position:absolute;top:6px;right:6px;background:var(--ac);color:#0B1F1C;font-size:11px;font-weight:800;border-radius:999px;padding:2px 8px}
+#more{height:60px}
+.empty{padding:40px 20px;text-align:center;color:var(--ink2);line-height:1.8}
+/* 詳しく */
+.sheet{position:fixed;inset:0;z-index:50;background:var(--bg);display:flex;flex-direction:column}
+.sheet .sh-hd{padding:calc(var(--safe-t) + 8px) 12px 8px;display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--ln);background:var(--bg2)}
+.sheet .sh-hd b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sheet .sh-bd{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.sheet .sh-ft{padding:10px 12px calc(var(--safe-b) + 10px);border-top:1px solid var(--ln);background:var(--bg2);display:flex;gap:8px}
+.sheet .sh-ft button{flex:1;padding:13px}
+.dpic{background:#fff;height:52vh;display:flex;align-items:center;justify-content:center;position:relative}
+.dpic img{max-width:100%;max-height:100%;object-fit:contain}
+.dpic .zh{position:absolute;right:10px;bottom:10px;background:rgba(0,0,0,.55);color:#fff;font-size:12px;border-radius:999px;padding:4px 10px}
+.dthumbs{display:flex;gap:8px;padding:8px 12px;overflow-x:auto}
+.dthumbs img{height:64px;border-radius:6px;border:2px solid transparent;background:#fff}
+.dthumbs img.on{border-color:var(--ac)}
+dl.fields{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;padding:12px 14px;margin:0;font-size:14px}
+dl.fields dt{color:var(--ink2);font-size:12.5px;padding-top:2px;white-space:nowrap}
+dl.fields dd{margin:0;word-break:break-word;white-space:pre-wrap}
+/* 拡大 */
+#zoom{position:fixed;inset:0;z-index:90;background:#000;touch-action:none;overflow:hidden;display:none}
+#zoom.on{display:block}
+#zoom img{position:absolute;left:0;top:0;transform-origin:0 0;max-width:none;max-height:none;user-select:none;-webkit-user-select:none;pointer-events:none}
+#zoom .zx{position:absolute;top:calc(var(--safe-t) + 10px);right:12px;z-index:2;background:rgba(40,40,40,.8);border:0;color:#fff;width:44px;height:44px;border-radius:999px;font-size:20px;padding:0}
+#zoom .zt{position:absolute;left:12px;bottom:calc(var(--safe-b) + 14px);right:12px;text-align:center;color:#ccc;font-size:12px;pointer-events:none}
+#zoom .zn{position:absolute;top:50%;transform:translateY(-50%);z-index:2;background:rgba(40,40,40,.7);border:0;color:#fff;width:44px;height:64px;font-size:20px;padding:0}
+#zoom .zp{left:0;border-radius:0 10px 10px 0}#zoom .zq{right:0;border-radius:10px 0 0 10px}
+/* 写真で探す */
+.shoot{display:flex;gap:10px;padding:14px 12px 6px}
+.shoot label{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:16px 8px;border-radius:14px;background:var(--bg3);border:1px solid var(--ln);font-weight:700;cursor:pointer;text-align:center}
+.shoot label.pri{background:var(--ac);color:#0B1F1C;border-color:var(--ac)}
+.shoot label b{font-size:30px;line-height:1}
+.shoot input{display:none}
+.st{padding:4px 14px;font-size:13px;color:var(--ink2);min-height:22px}
+.prog{height:5px;margin:0 14px;border-radius:3px;background:var(--bg3);overflow:hidden;visibility:hidden}
+.prog i{display:block;height:100%;width:0;background:var(--ac);transition:width .2s}
+.sum{padding:2px 14px 6px;font-size:13px}
+.item{margin:10px 12px;background:var(--bg2);border:1px solid var(--ln);border-radius:14px;overflow:hidden}
+.item .ih{display:flex;gap:10px;padding:10px;align-items:flex-start}
+.item .ih img{width:84px;height:100px;object-fit:cover;border-radius:8px;background:#000;flex:none}
+.item .ih .m{flex:1;min-width:0;font-size:13px;line-height:1.5}
+.item .ih .m .s{font-weight:700}
+.item .ih .m .s.none{color:var(--bad)}.item .ih .m .s.ok{color:var(--ok)}
+.item .ih .m .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.item .ih .m .acts button{padding:5px 10px;font-size:12px}
+.cand{display:flex;gap:10px;padding:9px 10px;border-top:1px solid var(--ln);align-items:center}
+.cand.on{background:rgba(60,200,180,.08)}
+.cand img,.cand .nimg{width:60px;height:76px;object-fit:contain;background:#fff;border-radius:6px;flex:none}
+.cand .m{flex:1;min-width:0;font-size:12.5px;line-height:1.45}
+.cand .m b{font-size:13.5px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cand .m .sb{color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cand .sc{font-size:11.5px;color:var(--ok)}.cand .sc.low{color:var(--ink2)}
+.cand .warn{font-size:11.5px;color:var(--sell)}
+.cand .tg{flex:none;width:64px;padding:9px 0;font-size:12px;text-align:center}
+.cand.on .tg{background:var(--ac);border-color:var(--ac);color:#0B1F1C;font-weight:800}
+.mt{padding:8px 10px;border-top:1px solid var(--ln);background:var(--bg)}
+.mt input{width:100%;font-size:16px}
+.mt .hint{font-size:12px;color:var(--ink2);margin:6px 2px}
+/* 一覧 */
+.opts{padding:10px 14px;display:flex;flex-direction:column;gap:9px;font-size:14px;border-bottom:1px solid var(--ln)}
+.opts label{display:flex;align-items:center;gap:8px}
+.opts select{flex:1;min-width:0}
+.lrow{display:flex;gap:10px;padding:10px 12px;border-bottom:1px solid var(--ln);align-items:flex-start}
+.lrow.red{background:rgba(255,123,114,.07)}
+.lrow img,.lrow .nimg{width:56px;height:72px;object-fit:contain;background:#fff;border-radius:6px;flex:none}
+.lrow .m{flex:1;min-width:0;font-size:12.5px;line-height:1.5}
+.lrow .m b{font-size:13.5px}
+.lrow .m .sb{color:var(--ink2)}
+.lrow .m .src{font-size:11px;color:var(--ink2)}
+.lrow button{padding:6px 10px;font-size:13px}
+.lfoot{position:sticky;bottom:0;padding:10px 12px;background:var(--bg);border-top:1px solid var(--ln);display:flex;gap:8px}
+.lfoot button{flex:1;padding:13px}
+.nimg{display:flex;align-items:center;justify-content:center;color:#8893a0;font-size:11px}
+#toast{position:fixed;left:50%;bottom:calc(var(--safe-b) + 76px);transform:translateX(-50%);z-index:99;background:#000c;color:#fff;padding:9px 16px;border-radius:999px;font-size:13px;max-width:90vw;text-align:center;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.on{opacity:1}
+#busy{position:fixed;inset:0;z-index:95;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;flex-direction:column;gap:12px;color:#fff;font-size:14px;text-align:center;padding:20px}
+#busy.on{display:flex}
+#busy i{width:38px;height:38px;border-radius:50%;border:4px solid #fff3;border-top-color:var(--ac);animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<header>
+  <span class="ttl">C109HUB</span>
+  <span class="bk" id="bkName">モバイル</span>
+  <select id="sheetSel" style="display:none"></select>
+  <button id="openBtn" style="display:none">開く</button>
+</header>
+<main>
+  <section class="view on" id="vStart">
+    <div id="start">
+      <img src="icon-192.png" alt="" width="72" height="72" style="border-radius:16px">
+      <h1>C109HUB モバイル</h1>
+      <p>マスターのエクセル（.xlsx）を開くと、<br>商品を見る・写真で探す・一覧をエクセルに出す、ができます</p>
+      <button class="big pri" id="startOpen">📂 エクセル（xlsx）を開く</button>
+      <button class="big" id="startLast" style="display:none"></button>
+      <small>エクセルの中身は、この携帯の中だけで読みます（どこにも送りません）。<br>開いたエクセルは携帯の中に覚えておくので、次からは「前回のエクセルを開く」で開けます。</small>
+    </div>
+  </section>
+  <section class="view" id="vMaster">
+    <div class="bar">
+      <input type="search" id="q" placeholder="サークル・作家・商品名などで探す" autocomplete="off" enterkeyhint="search">
+      <div class="meta"><span id="cnt"></span><select id="shopSel" style="display:none"></select></div>
+    </div>
+    <div id="grid"></div>
+    <div id="more"></div>
+  </section>
+  <section class="view" id="vFind">
+    <div class="shoot">
+      <label class="pri"><b>📷</b>撮って探す<input type="file" id="camIn" accept="image/*" capture="environment"></label>
+      <label><b>🖼</b>写真を選ぶ<br><small style="font-weight:400">何枚でも</small><input type="file" id="picIn" accept="image/*" multiple></label>
+    </div>
+    <div class="st" id="fSt"></div>
+    <div class="prog" id="fProg"><i></i></div>
+    <div class="sum" id="fSum"></div>
+    <div id="items"></div>
+  </section>
+  <section class="view" id="vList">
+    <div class="opts" id="lOpts"></div>
+    <div id="lRows"></div>
+  </section>
+</main>
+<nav id="nav" style="display:none">
+  <button data-v="vMaster" class="on"><b>📚</b>マスター</button>
+  <button data-v="vFind"><b>📷</b>写真で探す</button>
+  <button data-v="vList"><b>📄</b>一覧<span class="badge" id="lBadge"></span></button>
+</nav>
+<div id="zoom"><button class="zx" id="zX">✕</button><button class="zn zp" id="zP">◀</button><button class="zn zq" id="zN">▶</button><img id="zImg" alt=""><div class="zt">2本指で拡大・ドラッグで移動・2回タップで 全体⇔拡大</div></div>
+<div id="toast"></div>
+<div id="busy"><i></i><span id="busyT"></span></div>
+<input type="file" id="bookIn" accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+<script src="lib/imgmatch.js"></script>
+<script src="lib/book.js"></script>
+<script src="lib/export.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
