@@ -43,12 +43,13 @@
   $('nav').addEventListener('click', (e) => { const b = e.target.closest('button[data-v]'); if (b) show(b.dataset.v); });
 
   /* ---------- xlsx を開く ---------- */
-  $('startOpen').onclick = $('openBtn').onclick = () => $('bookIn').click();
-  $('bookIn').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f, f.name, true); };
+  $('startOpen').onclick = () => $('bookIn').click(); $('openBtn').onclick = () => { if (BK.l.length) bookMenu(); else $('bookIn').click(); };
+  $('bookIn').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) pickFile(f); };
   /* 速く開くためのしくみ（2026-12-15）
      ・選んだファイルは、はじめに1回で全部受け取る（Google ドライブなどのファイルは、少しずつ何度も読むととても遅いことがある）
-     ・読み取った結果を携帯に覚えておき（'parsed'）、次からはエクセルを読み直さない。アプリを開いたら、前回の続きを自動で出す */
-  const PARSED = 2, sec = (ms) => (ms / 1000).toFixed(1) + '秒', MB = (n) => (n / 1048576).toFixed(1);
+     ・読み取った結果を携帯に覚えておき（'parsed:番号'）、次からはエクセルを読み直さない。アプリを開いたら、前回の続きを自動で出す
+     ・開いたエクセルは3つまで覚える（'books' に一覧、'blob:番号' に中身）。同じファイルを選び直したら、中身の指紋で見分けて、覚えてある物を出す（2026-12-16） */
+  const PARSED = 3, KEEP = 3, sec = (ms) => (ms / 1000).toFixed(1) + '秒', MB = (n) => (n / 1048576).toFixed(1);
   async function receive(f) {
     if (f.size > 250 * 1048576 || !f.stream) return f;
     const rd = f.stream().getReader(), part = []; let n = 0, at = 0;
@@ -56,15 +57,59 @@
     return new Blob(part);
   }
   let PAR = null, parT = 0; // いま開いているブックの、読み取った結果
-  const saveParsed = () => { clearTimeout(parT); const p = PAR; parT = setTimeout(() => { DB.set('parsed', p).catch(() => {}); }, 800); };
-  async function openFile(blob, name, remember, sheetName, par) {
+  const BK = { l: [] }; // 覚えているエクセル（新しい順）{id, name, size, fp, sheet, at}
+  const saveBooks = () => DB.set('books', BK.l.map((b) => ({ ...b }))).catch(() => {});
+  const forget = (ids) => DB.del(ids.flatMap((id) => ['blob:' + id, 'parsed:' + id, 'feat:' + id]));
+  const saveParsed = () => { clearTimeout(parT); const p = PAR; parT = setTimeout(() => { if (BK.l.some((b) => b.id === p.id)) DB.set('parsed:' + p.id, p).catch(() => {}); }, 800); };
+  async function keepBook(e, blob) { // 空きが足りないときは、古い物から外してもう一度
+    const old = BK.l.slice(KEEP); BK.l = BK.l.slice(0, KEEP); if (old.length) await forget(old.map((b) => b.id));
+    for (;;) {
+      try { await DB.set('blob:' + e.id, blob); break; } catch (err) {
+        const last = BK.l[BK.l.length - 1]; if (last && last.id !== e.id) { BK.l.pop(); await forget([last.id]); continue; }
+        BK.l = BK.l.filter((b) => b !== e); await forget([e.id]); toast('携帯の空きが足りず、エクセルを覚えておけませんでした（次も選び直してください）'); break;
+      }
+    }
+    await saveBooks();
+  }
+  // 選んだファイルが、覚えている物と同じなら、読み直さずにそれを出す
+  async function pickFile(f) {
+    const same = BK.l.filter((b) => b.size === f.size);
+    if (same.length) {
+      busy(true, '前に開いたファイルか確かめています…'); let fp = ''; try { fp = await Book.fingerprint(f); } catch (e) { /* 下で読み直す */ }
+      const b = fp && same.find((x) => x.fp === fp); busy(false); if (b && await openSaved(b, true)) return;
+    }
+    await openFile(f, f.name, true);
+  }
+  async function openSaved(b, picked) {
+    const say = `「${b.name}」は前に開いたファイルなので、すぐ出しました`;
+    if (S.book && PAR && PAR.id === b.id) { show('vMaster'); if (picked) toast(say); return true; }
+    busy(true, 'エクセルを開いています…'); let blob = null, p = null;
+    try { blob = await DB.get('blob:' + b.id); p = blob && await DB.get('parsed:' + b.id); } catch (e) { /* */ }
+    if (!blob) { busy(false); BK.l = BK.l.filter((x) => x !== b); await forget([b.id]); saveBooks(); return false; }
+    const ok = await openFile(blob, b.name, false, b.sheet, p && p.v === PARSED ? p : null, b); if (ok && picked) toast(say); return ok;
+  }
+  function bookMenu() { // 「開く」を押したとき: 前に開いたエクセルと、ファイルを選ぶ
+    const el = document.createElement('div'); el.className = 'sheet';
+    const draw = () => { el.innerHTML = `<div class="sh-hd"><button data-b="x">← 戻る</button><b>エクセルを開く</b></div><div class="sh-bd"><div style="padding:14px 14px 6px;color:var(--ink2);font-size:13px">前に開いたエクセル（${KEEP}つまで覚えます）</div>${BK.l.map((b, i) => `<div class="lrow" style="align-items:center"><div class="m" data-b="open" data-i="${i}"><b>${esc(b.name)}</b><div class="sb">${MB(b.size)}MB${b.at ? '　' + new Date(b.at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}${PAR && PAR.id === b.id ? '　<b style="color:var(--ac)">いま開いています</b>' : ''}</div></div>${PAR && PAR.id === b.id ? '' : `<button data-b="rm" data-i="${i}">外す</button>`}</div>`).join('')}</div><div class="sh-ft"><button class="pri" data-b="pick">📂 ファイルを選ぶ</button></div>`; };
+    draw(); document.body.appendChild(el);
+    el.addEventListener('click', async (e) => {
+      const n = e.target.closest('[data-b]'); if (!n) return; const a = n.dataset.b, b = BK.l[+n.dataset.i];
+      if (a === 'x') closeOv(); else if (a === 'pick') { $('bookIn').click(); closeOv(); }
+      else if (a === 'open' && b) { closeOv(); if (!await openSaved(b)) alert('覚えてあったエクセルを読めませんでした。「開く」→「ファイルを選ぶ」で選び直してください。'); }
+      else if (a === 'rm' && b) { if (!confirm(`「${b.name}」を、この携帯の一覧から外しますか？（元のファイルは消えません）`)) return; BK.l = BK.l.filter((x) => x !== b); await forget([b.id]); saveBooks(); draw(); }
+    });
+    openOv(() => el.remove());
+  }
+  async function openFile(blob, name, remember, sheetName, par, saved) {
     busy(true, 'エクセルを読み込んでいます…'); const t0 = performance.now(); let t1 = t0;
     try {
       if (remember) { blob = await receive(blob); t1 = performance.now(); busy(true, 'エクセルを読み込んでいます…'); }
       let book; if (par) { book = { zip: new Book.Zip(blob), sheets: par.sheets }; book.zip.map = par.map; } else book = await Book.openBook(blob);
       if (!book.sheets.length) throw new Error('シートがありません');
       await flushWork(); freePool(); clearItems();
-      Object.assign(S, { book, name, size: blob.size }); PAR = par || { v: PARSED, id: `${name}|${blob.size}|${Date.now()}`, sheets: book.sheets, map: book.zip.map, M: {} };
+      Object.assign(S, { book, name, size: blob.size }); PAR = par || { v: PARSED, id: saved ? saved.id : `${name}|${blob.size}|${Date.now()}`, sheets: book.sheets, map: book.zip.map, M: {} };
+      const ent = saved || { id: PAR.id, name, size: blob.size, fp: book.zip.fp || '' }; if (!ent.fp) ent.fp = book.zip.fp || await Book.fingerprint(blob); ent.at = Date.now();
+      if (remember || saved) BK.l = [ent, ...BK.l.filter((b) => b.id !== ent.id)];
       const vis = book.sheets.map((s, i) => [s, i]).filter(([s]) => s.state === 'visible');
       const pick = (vis.find(([s]) => s.name === sheetName) || vis.find(([s]) => /マスター/.test(s.name)) || vis[0] || [null, 0])[1];
       $('sheetSel').innerHTML = book.sheets.map((s, i) => (s.state === 'visible' ? `<option value="${i}">${esc(s.name)}</option>` : '')).join('');
@@ -74,17 +119,17 @@
       const t2 = performance.now(); S.took = { receive: t1 - t0, read: t2 - t1 };
       toast(`${S.M.dataRows.length.toLocaleString()}件を開きました（${remember ? `受け取り ${sec(t1 - t0)}・読み取り ${sec(t2 - t1)}` : sec(t2 - t0)}）`);
       if (remember) { // 覚えるのは、画面を出したあとで
-        const id = PAR.id; if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-        DB.set('book', { name, blob, id, sheet: book.sheets[pick].name }).catch(() => toast('携帯の空きが足りず、エクセルを覚えておけませんでした（次も選び直してください）'));
-      }
+        if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+        S.kept = keepBook(ent, blob);
+      } else if (saved) saveBooks();
     } catch (err) {
       busy(false);
       const xl = /\.(xlsx|xlsm)$/i.test(name || '');
       alert(xl ? 'エクセルを開けませんでした:\n' + (err.message || err)
         : `「${name || '選んだファイル'}」はエクセル（.xlsx）ではないようです。\n\nGoogle スプレッドシートになっているときは、パソコンか Google スプレッドシートのアプリで「ファイル」→「ダウンロード」→「Microsoft Excel（.xlsx）」で保存し直してから選んでください。`);
-      return;
+      return false;
     }
-    busy(false);
+    busy(false); return true;
   }
   $('sheetSel').onchange = async (e) => { busy(true, 'シートを読み込んでいます…'); try { await flushWork(); freePool(); clearItems(); await loadSheet(+e.target.value); } catch (err) { alert('読み込めませんでした:\n' + (err.message || err)); } busy(false); show('vMaster'); };
   async function loadSheet(i) {
@@ -93,20 +138,23 @@
     if (!M) { if (!S.book.sst) { const b = await Book.openBook(S.book.zip.blob); S.book.sst = b.sst; S.book.dates = b.dates; } M = await Book.readSheet(S.book, sh); }
     S.M = M; S.F = fields(M); dropBlank(M, S.F);
     if (!PAR.M[i]) { const keep = new Set(M.dataRows); for (const rn of [...M.rows.keys()]) if (rn > M.headerRow && !keep.has(rn)) M.rows.delete(rn); PAR.M[i] = M; saveParsed(); }
-    DB.set('sheet', sh.name).catch(() => {});
+    const me = BK.l.find((b) => b.id === PAR.id); if (me && me.sheet !== sh.name) { me.sheet = sh.name; saveBooks(); }
     S.text = null; S.q = []; $('q').value = ''; S.manual = [];
     THUMB.clear();
     shopOptions(); runSearch();
     await restoreWork();
     setTimeout(() => { if (S.M === M) warm(M); }, 400); // 写真検索の準備は、画面を出したあとに裏で
   }
+  async function migrate() { // 前の版で覚えた1つ（'book'・'parsed'・'sheet'）を、新しい形へ
+    const b = await DB.get('book'); if (!b || !b.blob) return [];
+    const e = { id: b.id || `${b.name}|${b.blob.size}`, name: b.name, size: b.blob.size, fp: await Book.fingerprint(b.blob), sheet: await DB.get('sheet') || b.sheet, at: Date.now() };
+    await DB.del(['parsed']); await DB.set('blob:' + e.id, b.blob); await DB.set('books', [e]); await DB.del(['book', 'sheet']); return [e];
+  }
   (async () => { // 前回のエクセル
     try {
-      const b = await DB.get('book'); if (!b || !b.blob) return; let sh = b.sheet; if (!b.id) { b.id = `${b.name}|${b.blob.size}`; DB.set('book', b).catch(() => {}); } /* 前の版で覚えたもの */ try { sh = await DB.get('sheet') || sh; } catch (e) { /* */ }
-      const n = $('startLast'); n.style.display = ''; n.textContent = `📄 前回のエクセルを開く：${b.name}`;
-      const open = async () => { let p = null; try { p = await DB.get('parsed'); } catch (e) { /* */ } await openFile(b.blob, b.name, false, sh, p && p.v === PARSED && b.id && p.id === b.id ? p : null); if (PAR && b.id) PAR.id = b.id; };
-      n.onclick = open; if (!S.book) await open();
-    } catch (e) { /* */ }
+      BK.l = await DB.get('books') || await migrate(); const b = BK.l[0]; if (!b) return;
+      const n = $('startLast'); n.style.display = ''; n.textContent = '📄 前に開いたエクセル'; n.onclick = bookMenu; if (!S.book) await openSaved(b);
+    } catch (e) { busy(false); }
   })();
 
   /* ---------- 列の見分け（パソコン版の lib/kaitori.js と同じ見出し） ---------- */
@@ -293,7 +341,7 @@
   }
   function freePool() { if (IB.pool) IB.pool.end(); IB.pool = null; IB.stop = true; }
   function cands(M) { const by = new Map(); for (const rn of M.dataRows) for (const im of M.images.get(rn) || []) { let e = by.get(im.path); if (!e) { e = { path: im.path, uses: [] }; by.set(im.path, e); } if (!e.uses.some((u) => u.rn === rn)) e.uses.push({ rn, c: im.c }); } return [...by.values()]; }
-  /* マスターの画像の「比べる形」（1枚 約27KB）は、画像の中身ごとに携帯へ覚えておく（'feat'）。マスターを新しくしても、増えた画像の分だけ作ればよい */
+  /* マスターの画像の「比べる形」（1枚 約27KB）は、画像の中身ごとに携帯へ覚えておく（'feat:エクセルの番号'）。マスターを新しくしても、ほかのエクセルに同じ画像があれば写すので、増えた画像の分だけ作ればよい */
   let FEAT = null;
   const imgKey = (p) => { const z = S.book.zip.map.get(p); return z ? `${z.crc}-${z.usize}` : ''; };
   const candBlob = (p) => { const f = IB.pool && IB.pool.feat.get(p); return f && f.small ? Promise.resolve(f.small) : blobOf(p); };
@@ -301,9 +349,12 @@
     if (IB.pool && IB.pool.M === M) return IB.pool.rdy;
     if (IB.pool) IB.pool.end(); const P = IB.pool = makePool(), cs = cands(M), live = () => IB.pool === P; P.M = M; P.by = new Map(cs.map((c) => [c.path, c]));
     P.rdy = (async () => {
-      const t0 = performance.now(); if (!FEAT) { let v = null; try { v = await DB.get('feat'); } catch (e) { /* */ } FEAT = v && v.v === 1 ? v.m : new Map(); }
+      const t0 = performance.now(); const id = PAR.id, fget = async (k) => { let v = null; try { v = await DB.get(k); } catch (e) { /* */ } return v && v.v === 1 ? v.m : null; };
+      let F0 = FEAT && FEAT.id === id ? FEAT.m : null, got = false;
+      if (!F0) { F0 = await fget('feat:' + id) || new Map(); for (const k of ['feat', ...BK.l.filter((b) => b.id !== id).map((b) => 'feat:' + b.id)]) { const need = cs.filter((c) => !F0.has(imgKey(c.path))); if (!need.length) break; const m = await fget(k); if (m) for (const c of need) { const q = imgKey(c.path), v = m.get(q); if (v) { F0.set(q, v); got = true; } } } }
+      if (!live()) throw new Error('中止'); FEAT = { id, m: F0 };
       const todo = [], have = P.ws.map(() => []); let k = 0;
-      for (const c of cs) { const f = FEAT.get(imgKey(c.path)); if (f) { P.feat.set(c.path, f); have[k++ % have.length].push({ key: c.path, f: { ...f, small: null } }); } else todo.push(c); }
+      for (const c of cs) { const f = F0.get(imgKey(c.path)); if (f) { P.feat.set(c.path, f); have[k++ % have.length].push({ key: c.path, f: { ...f, small: null } }); } else todo.push(c); }
       await Promise.all(P.ws.map((w, i) => w.ask({ t: 'have', list: have[i] })));
       let i = 0, done = 0; const K = 3;
       await Promise.all(P.ws.map(async (w) => {
@@ -311,14 +362,14 @@
           const part = todo.slice(i, i += K), list = [];
           for (const c of part) try { list.push({ key: c.path, blob: await blobOf(c.path) }); } catch (e) { /* 読めない画像は飛ばす */ }
           const r = await w.ask({ t: 'prep', list }); done += part.length; if (!live()) return;
-          for (const { key, f } of r.out) if (f) { P.feat.set(key, f); FEAT.set(imgKey(key), f); }
+          for (const { key, f } of r.out) if (f) { P.feat.set(key, f); F0.set(imgKey(key), f); }
           status(`写真検索の準備をしています… ${done} / ${todo.length}（新しい画像の分だけ）`, done / todo.length);
         }
       }));
       if (!live()) throw new Error('中止');
-      if (todo.length) { // 使わなくなった分は、多すぎるときだけ捨てる
-        if (FEAT.size > 4000) { const now = new Set(cs.map((c) => imgKey(c.path))); for (const q of [...FEAT.keys()]) if (!now.has(q)) FEAT.delete(q); }
-        DB.set('feat', { v: 1, m: FEAT }).catch(() => {});
+      if (todo.length || got) { // 使わなくなった分は、多すぎるときだけ捨てる
+        if (F0.size > 4000) { const now = new Set(cs.map((c) => imgKey(c.path))); for (const q of [...F0.keys()]) if (!now.has(q)) F0.delete(q); }
+        if (S.kept) await S.kept; if (BK.l.some((b) => b.id === id)) DB.set('feat:' + id, { v: 1, m: F0 }).then(() => DB.del(['feat'])).catch(() => {}); // 'feat' は前の版の分
       }
       P.took = performance.now() - t0; camShow(); if (!IB.run) status(IB.items.length ? '' : '準備ができました。写真を撮るか選んでください');
       return P;
@@ -569,5 +620,5 @@
 
   /* ---------- オフラインでも開けるように ---------- */
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) navigator.serviceWorker.register('sw.js').catch(() => {});
-  window.c109m = { S, IB, openFile, listRows, addPhotos, get out() { return OUT; } }; // 確かめ用
+  window.c109m = { S, IB, BK, openFile, pickFile, listRows, addPhotos, get out() { return OUT; } }; // 確かめ用
 })();
