@@ -328,11 +328,11 @@
   zEl.addEventListener('wheel', (e) => { e.preventDefault(); zAt(Z.sc * (e.deltaY < 0 ? 1.18 : 1 / 1.18), e.clientX, e.clientY); }, { passive: false });
   window.addEventListener('resize', () => { if (zEl.classList.contains('on') && Z.w) zFit(); });
 
-  /* ---------- 写真で探す（探し方はパソコン版 lib/imgbatch.js と同じ考え方。計算は、携帯でも速いように lib/find-worker.js で） ---------- */
+  /* ---------- 写真で探す（探し方はパソコン版 lib/imgbatch.js と同じ考え方。計算は、携帯でも速いように find-worker.js で） ---------- */
   const OK = 0.78, NEAR = 0.55, TIE = 0.03; // 点数は輪郭の一致。同じ商品 0.88〜0.99、別の商品 0.66 以下
   function makePool() {
     const n = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1)), ws = Array.from({ length: n }, () => {
-      const w = new Worker('lib/find-worker.js'), wait = new Map(); let no = 0;
+      const w = new Worker('find-worker.js'), wait = new Map(); let no = 0;
       w.onmessage = (e) => { const p = wait.get(e.data.id); wait.delete(e.data.id); if (p) e.data.error ? p[1](new Error(e.data.error)) : p[0](e.data); };
       w.onerror = (e) => { for (const p of wait.values()) p[1](new Error(e.message || '比べる係を動かせませんでした')); wait.clear(); };
       return { ask: (m) => new Promise((res, rej) => { const id = ++no, tm = setTimeout(() => { if (wait.delete(id)) rej(Object.assign(new Error('比べる係から返事がありません'), { stuck: true })); }, 90000), ok = (f) => (v) => { clearTimeout(tm); f(v); }; wait.set(id, [ok(res), ok(rej)]); w.postMessage({ ...m, id }); }), end: () => { w.terminate(); for (const p of wait.values()) p[1](new Error('中止')); wait.clear(); } };
