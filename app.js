@@ -48,8 +48,8 @@
   /* 速く開くためのしくみ（2026-12-15）
      ・選んだファイルは、はじめに1回で全部受け取る（Google ドライブなどのファイルは、少しずつ何度も読むととても遅いことがある）
      ・読み取った結果を携帯に覚えておき（'parsed:番号'）、次からはエクセルを読み直さない。アプリを開いたら、前回の続きを自動で出す
-     ・開いたエクセルは3つまで覚える（'books' に一覧、'blob:番号' に中身）。同じファイルを選び直したら、中身の指紋で見分けて、覚えてある物を出す（2026-12-16） */
-  const PARSED = 3, KEEP = 3, sec = (ms) => (ms / 1000).toFixed(1) + '秒', MB = (n) => (n / 1048576).toFixed(1);
+     ・開いたエクセルは7つまで覚える（2026-12-17。前は3つ）（'books' に一覧、'blob:番号' に中身）。同じファイルを選び直したら、中身の指紋で見分けて、覚えてある物を出す（2026-12-16） */
+  const PARSED = 3, KEEP = 7, sec = (ms) => (ms / 1000).toFixed(1) + '秒', MB = (n) => (n / 1048576).toFixed(1);
   async function receive(f) {
     if (f.size > 250 * 1048576 || !f.stream) return f;
     const rd = f.stream().getReader(), part = []; let n = 0, at = 0;
@@ -351,7 +351,7 @@
     P.rdy = (async () => {
       const t0 = performance.now(); const id = PAR.id, fget = async (k) => { let v = null; try { v = await DB.get(k); } catch (e) { /* */ } return v && v.v === 1 ? v.m : null; };
       let F0 = FEAT && FEAT.id === id ? FEAT.m : null, got = false;
-      if (!F0) { F0 = await fget('feat:' + id) || new Map(); for (const k of ['feat', ...BK.l.filter((b) => b.id !== id).map((b) => 'feat:' + b.id)]) { const need = cs.filter((c) => !F0.has(imgKey(c.path))); if (!need.length) break; const m = await fget(k); if (m) for (const c of need) { const q = imgKey(c.path), v = m.get(q); if (v) { F0.set(q, v); got = true; } } } }
+      if (!F0) { F0 = await fget('feat:' + id) || new Map(); for (const k of ['feat', ...BK.l.filter((b) => b.id !== id).slice(0, 3).map((b) => 'feat:' + b.id)]) { const need = cs.filter((c) => !F0.has(imgKey(c.path))); if (!need.length) break; const m = await fget(k); if (m) for (const c of need) { const q = imgKey(c.path), v = m.get(q); if (v) { F0.set(q, v); got = true; } } } }
       if (!live()) throw new Error('中止'); FEAT = { id, m: F0 };
       const todo = [], have = P.ws.map(() => []); let k = 0;
       for (const c of cs) { const f = F0.get(imgKey(c.path)); if (f) { P.feat.set(c.path, f); have[k++ % have.length].push({ key: c.path, f: { ...f, small: null } }); } else todo.push(c); }
